@@ -1,0 +1,32 @@
+# Python 缓存与构建产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 虚拟环境（.venv 可达 ~1 GB，绝不能进仓库）
+.venv*/
+venv/
+env/
+
+# 运行期数据：下载产物、队列状态、OTA 工作目录
+ICESat2_data/
+*.part
+.ota/
+
+# OTA 打包产物（由 scripts/build_ota_release.py 生成，作为 Release 资产上传）
+dist/
+
+# 用户上传的自定义研究区
+regions/uploads/
+
+# 本地排查脚本（依赖本机实例与临时数据，不发布）
+scripts/_show_orders.py
+scripts/probes/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

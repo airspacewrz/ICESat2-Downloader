@@ -1,0 +1,4 @@
+earthaccess>=0.19.0
+harmony-py>=1.9.0
+icepyx>=2.0.0
+requests>=2.31.0
