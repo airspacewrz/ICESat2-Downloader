@@ -90,7 +90,7 @@
   "queue": { /* 同 §3.6 */ },
   "orders": { /* 同 §3.7 */ },
   "disk_free_gb": 214.5,
-  "download_root": "D:\\09_Code\\tools\\ICESat2-Downloader\\ICESat2_data",
+  "download_root": "/path/to/ICESat2_data",
   "backends": { "icepyx": true, "earthaccess": true, "harmony": true },
   "auth_sources": [ { "id","label","available","detail" } ],
   "harmony": { "available": true, "preview_threshold": 300 }
@@ -142,7 +142,7 @@
       "ready": 42,
       "failed": 0,
       "total_bytes": 123456789,
-      "target_dir": "D:\\…\\ICESat2_data\\ATL03\\harmony",
+      "target_dir": "/path/to/ICESat2_data/ATL03/harmony",
       "bbox": [88.0, 30.0, 92.0, 31.5],
       "start": "2024-01-01",
       "end": "2024-03-31",
@@ -165,7 +165,7 @@
   ],
   "counts": { "queued": 3, "running": 1, "done": 10, "error": 0, "paused": 0, "cancelled": 0 },
   "total": 14, "total_mb": 8123.4, "done_mb": 5120.0,
-  "root": "D:\\…\\ICESat2_data"
+  "root": "/path/to/ICESat2_data"
 }
 ```
 

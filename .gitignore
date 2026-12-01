@@ -25,6 +25,17 @@ regions/uploads/
 scripts/_show_orders.py
 scripts/probes/
 
+# 本地凭据、检索示例产物、内部规划和实测记录
+.env
+.env.*
+!.env.example
+.netrc
+_netrc
+/hits.csv
+/docs/PLAN_ICESAT2_DOWNLOADER.md
+/docs/ICESAT2_TEST_REPORT*.md
+/docs/ICESAT2_LIVE_TEST_RESULTS.csv
+
 # 编辑器与系统
 .vscode/
 .idea/

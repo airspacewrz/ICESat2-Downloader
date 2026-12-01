@@ -89,27 +89,30 @@ def spatial_polygon(polygon):
 
 
 def _spatial(entry):
-    geometry = []
-    for group in entry.get("polygons", []) + entry.get("lines", []):
-        for raw in group if isinstance(group, list) else [group]:
-            try:
-                numbers = list(map(float, raw.split()))
-                points = list(zip(numbers[1::2], numbers[::2]))
-                if len(points) >= 2 and all(-180 <= x <= 180 and -90 <= y <= 90 for x, y in points):
-                    geometry.append(points)
-            except (ValueError, AttributeError):
-                continue
+    geometry, kinds = [], []
+    for field, kind, minimum in (("polygons", "polygon", 3), ("lines", "line", 2)):
+        for group in entry.get(field) or []:
+            for raw in group if isinstance(group, list) else [group]:
+                try:
+                    numbers = list(map(float, raw.split()))
+                    points = list(zip(numbers[1::2], numbers[::2]))
+                    if len(numbers) % 2 == 0 and len(points) >= minimum and all(
+                            -180 <= x <= 180 and -90 <= y <= 90 for x, y in points):
+                        geometry.append(points)
+                        kinds.append(kind)
+                except (ValueError, AttributeError):
+                    continue
     if geometry:
         points = [point for line in geometry for point in line]
         x, y = zip(*points)
-        return [min(x), min(y), max(x), max(y)], geometry
-    for box in entry.get("boxes", []):
+        return [min(x), min(y), max(x), max(y)], geometry, kinds
+    for box in entry.get("boxes") or []:
         try:
             s, w, n, e = map(float, box.split())
-            return [w, s, e, n], []
+            return [w, s, e, n], [], []
         except (ValueError, AttributeError):
             continue
-    return [], []
+    return [], [], []
 
 
 def granule_from_entry(entry, product):
@@ -122,9 +125,10 @@ def granule_from_entry(entry, product):
     meta = parse_granule_name(filename, product.short_name, product.geometry_mode)
     def compact(raw):
         return re.sub(r"[-:]", "", raw.split(".")[0].removesuffix("Z"))[:15]
-    bbox, geometry = _spatial(entry)
+    bbox, geometry, geometry_types = _spatial(entry)
     size = float(entry.get("granule_size") or 0)
     return dict(meta.to_dict(), title=filename, granule_ur=ur, bbox=bbox, geometry=geometry,
+                geometry_types=geometry_types,
                 start=compact(entry.get("time_start") or "") or meta.start,
                 end=compact(entry.get("time_end") or "") or meta.end,
                 size_mb=size if math.isfinite(size) and size >= 0 else 0,

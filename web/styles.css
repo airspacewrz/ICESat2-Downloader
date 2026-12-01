@@ -872,17 +872,13 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
 .view[hidden] { display: none;}
 
 
-/* 检索视图：矩阵是导航主干，放左上第一眼；中列是文件列表 + 空间参照带；
-   右栏贯穿整列。矩阵在面积与位置上都要压过覆盖板，否则第一眼落不到决策面上。
-   左列 470px：矩阵的可视网格区必须比中列的结果表更大——
-   实测 468×491 = 229,788 px² 对 436×456 = 198,816 px²，
-   主角的面积不能输给配角。结果表原来最宽的「文件」列是纯重复（见 app.js 注释），
-   删掉它腾出的宽度正好给左列，结果表一列都没变窄。 */
 .view-search {
   display: grid;
-  grid-template-columns: 470px minmax(0, 1fr) 208px;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-areas: "left center rail";
+  flex: none;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2.3fr);
+  grid-template-rows: max-content clamp(350px, 46vh, 540px) auto;
+  grid-template-areas: "map map" "left center" "rail rail";
+  align-content: start;
   gap: 12px;}
 
 .view-search > .left-col { grid-area: left;}
@@ -890,6 +886,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
 .view-search > .center-col { grid-area: center;}
 
 .view-search > .rail { grid-area: rail;}
+.view-search > .plate-card { grid-area: map;}
 
 
 /* 左列：矩阵吃掉剩余高度，命中统计按内容收缩 */
@@ -898,27 +895,20 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 12px;
   min-height: 0;}
-/* 中列：命中文件在上，轨道覆盖板作为参照带压在下。
-   覆盖板给到 300px：矩阵卡 424×600 = 254k px² 必须压过结果卡，
-   参照带矮一点，结果表就长一点——主角不能被次要面板比下去。
-   覆盖板行改为 auto（跟着内容走）：卡头在窄窗口下会多出一行（工具条整行下移），
-   若行高写死，多出来的高度就只能从地图区扣——实测地图区高度曾在
-   210～241.7px 之间随窗口宽度摆动，同一张图换个窗口宽度，
-   画出来的地理框就变了大小。现在地图区高度写死 242px，与卡头/页脚解耦。 */
 .center-col {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
   min-height: 0;}
 
 .rail {
   grid-area: rail;
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px;
   min-height: 0;}
 
 .rail > .phase-card { flex: none;}
 
-.rail > .cycle-card { flex: 1; min-height: 120px;}
+.rail > .cycle-card { flex: 1; min-width: 140px; max-height: 240px;}
 
 .rail > .metric-plain { flex: none;}
 
@@ -971,386 +961,66 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
 .card-tools { display: flex; align-items: center; gap: 9px; min-width: 0;}
 
 
-/* ─────────────────── 轨道覆盖板 ─────────────────── */
+/* ─────────────────── 观测地图 ─────────────────── */
 
-/* min-height 不能是 0：单栏布局（≤1080px）里中列两行都是 auto，
-   空间不够时卡片会被压扁——实测卡片高 126px、内容 263px，
-   overflow:hidden 把地图底部和**整块页脚（含归属声明）**裁到可视区之外。
-   署名是瓦片服务的使用条件，裁掉等于没挂。
-   min-content = 卡头 + 地图 + 页脚的内容高度，卡片不许比内容矮。 */
-.plate-card { min-height: min-content;}
-
-.plate-wrap {
-  position: relative;
-  /* 地图区高度写死：早前是 flex:1，弹性余量会被卡头与页脚吃掉——
-     视口一窄，署名折行、卡头工具条被挤塌，地图区就从 241.7px 缩到 210px，
-     同一张图换个窗口宽度画出来的地理框就变了大小。
-     高度固定后，卡头多高、页脚多高都动不了地图。
-     container-type: 让下面按「地图自身宽度」而不是视口宽度做取舍——
-     中列宽度对视口并非单调（1240px 断点反而把中列加宽），
-     媒体查询表达不了「地图窄于多少」。 */
-  flex: none; height: 242px;
-  container-type: inline-size;
-  background:
-    radial-gradient(120% 90% at 50% 0%, rgba(var(--accent-rgb), .05), transparent 62%),
-    var(--ink-900);}
-
-.plate { display: block; width: 100%; height: 100%;}
-
-/* 空状态：没有空间范围时的提示。
-   盒子必须**贴着内容**（用 transform 居中而不是 inset:0 撑满）——
-   撑满的容器会让「空态矩形 vs 注记矩形」的相交判断失去意义：
-   容器和底部注记必然相交，而真正可能压字的只有中间那几行字。 */
-.plate-empty {
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  display: grid; justify-items: center; gap: 9px;
-  color: var(--text-3); font-size: 13px;
-  pointer-events: none;
-  text-align: center;
-  max-width: calc(100% - 24px);
-  padding-inline: 20px;}
-
-.plate-empty[hidden] { display: none;}
-
-/* 空状态下收起覆盖板注记（比例尺 / 中心读数 / 投影说明）。
-   没有空间范围时，图就是一张全球底图：全球视图的比例尺读数在等角圆柱
-   投影下本就没有意义（底沿水平比例 cos→0，实测误差 97%），而且它被挪到
-   赤道线上（正好是图的垂直中线），与居中的空态文案正面相撞——
-   实测「10000 km」与「先选数据集与空间范围」压在一起。
-   文案已经把「先选范围」说清楚了，注记让位不会丢信息。 */
-.plate-wrap.is-empty .plate-annot { display: none;}
-
-
-/* 经纬网：压在底图之上（见 app.js 里 parts 的顺序），alpha 要看得见又不抢戏。
-   早前是 .05 —— 等于没有网格，地图失去坐标参照。
-   线宽按 SVG 用户单位给，--label-k 同理：注记要按屏幕像素定大小，
-   固定字号在全球视图下会被缩成 6px 的蚂蚁字。 */
-.plate .graticule { stroke: rgba(255, 255, 255, .16); stroke-width: .5; fill: none;}
-/* 底图走钢蓝—石墨色系，把冷青与琥珀留给数据层，避免二者互相抢。
-   海面与陆地必须有明度差：全球视图里两者一旦同明度，
-   海岸线、国界全部消失，整块板读成一片灰。 */
-.plate .sea { fill: #0A1119;}
-
-.plate .land {
-  fill: #1E3040;
-  stroke: rgba(170, 205, 228, .30);
-  stroke-width: .6;
-  stroke-linejoin: round;}
-
-.plate .lake {
-  fill: #22485F;
-  stroke: rgba(120, 180, 214, .32);
-  stroke-width: .4;}
-
-.plate .river {
-  fill: none;
-  stroke: #4E8FB8;
-  stroke-width: .7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  /* 河线是地理上下文，不该抢走数据层的点击：
-     一条恰好穿过瓦片的河线会把那一下点击吃掉。 */
-  pointer-events: none;}
-
-/* 全球尺度下的河网退到安静层级：范围一大，整片高密度细纹
-   会成为画面上最抢眼的纹理，而它承载的覆盖信息最少 */
-.plate .river.is-quiet {
-  stroke: rgba(78, 143, 184, .26);
-  stroke-width: .45;}
-
-.plate .border {
-  fill: none;
-  stroke: rgba(255, 255, 255, .16);
-  stroke-width: .5;
-  stroke-dasharray: 3 3;}
-
-
-/* 空间框用中性白：白 = 你划的查询框，青 = 数据。
-   冷青只留给瓦片与引线，画面里「哪里有数据」才是一眼能读出来的那层。
-   框可以拖：光标给「抓手」，拖动时换成「抓握中」。 */
-.plate .bbox {
-  fill: rgba(255, 255, 255, .05);
-  stroke: rgba(255, 255, 255, .58);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-  cursor: grab;
-  /* 触摸设备上：手指落在框上必须归拖拽，不能被滚动手势抢走 */
-  touch-action: none;}
-
-.plate .bbox-handle { fill: rgba(255, 255, 255, .85); cursor: grab;}
-
-.plate.is-dragging,
-.plate.is-dragging .bbox,
-.plate.is-dragging .bbox-handle { cursor: grabbing;}
-
-/* ── 覆盖板工具条（框选 / 回到范围 / 显示全球） ──
- *
- * 「框选」是唯一的模式开关：按下去之后，下一次拖拽是画框还是平移，
- * 语义完全变了。用户必须一眼看出来，激活时给冷青实底。 */
-.plate-tool { color: var(--text-3);}
-.plate-tool:hover { color: var(--text-1);}
-
-.plate-tool.is-on {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);}
-
-/* 正在画的矩形：冷青**实线**，与「已有范围」的白**虚线**框区分开。
-   两者同时出现在画面上时，用户不会把半成品当成已生效的范围。 */
-.plate .bbox-draw {
-  fill: rgba(var(--accent-rgb), .10);
-  stroke: var(--accent);
-  stroke-width: 1.2;
-  pointer-events: none;}
-
-/* 指针语义给光标：空地图 grab（可拖动），框选模式 crosshair（画矩形）。 */
-.plate { cursor: grab;}
-.plate-wrap.is-draw .plate,
-.plate.is-drawing { cursor: crosshair;}
-.plate-wrap.is-draw .plate .bbox,
-.plate-wrap.is-draw .plate .bbox-handle { cursor: crosshair;}
-.plate.is-panning,
-.plate.is-panning .bbox,
-.plate.is-panning .bbox-handle { cursor: grabbing;}
-
-.plate .track {
-  /* 沿轨地面轨迹：按「RGT × 分段」去重后画成细线（同一 RGT 每个 91 天周期重访同一条轨迹） */
-  fill: none;
-  stroke: rgba(var(--accent-rgb), .42);
-  stroke-width: calc(1.1px * var(--label-k, 1));
-  stroke-linecap: round;
-  transition: stroke var(--dur-fade) var(--ease-out), stroke-width var(--dur-fade) var(--ease-out);}
-
-/* 点击区：透明的粗线，细轨迹也点得到 */
-.plate .track-hit {
-  fill: none; stroke: transparent;
-  stroke-width: calc(9px * var(--label-k, 1));
-  stroke-linecap: round; cursor: pointer;}
-.plate .track-hit:not(.is-focusable) { cursor: default; pointer-events: none;}
-.plate .track:not(.track-hit) { pointer-events: none;}
-
-/* 有焦点时其余轨迹压暗：亮起必须是「其余退后」 */
-.plate .tracks.has-focus .track { stroke: rgba(var(--accent-rgb), .14);}
-
-/* 矩阵焦点（悬停 / 点格 / 点轨迹）：翠绿实线加粗 */
-.plate .track.is-lit,
-.plate .tracks.has-focus .track.is-lit {
-  stroke: var(--accent);
-  stroke-width: calc(2.2px * var(--label-k, 1));}
-
-/* 已选中文件所在的轨迹：琥珀金高亮 #F0A93B */
-.plate .track.is-picked,
-.plate .tracks.has-focus .track.is-picked {
-  stroke: var(--amber);
-  stroke-width: calc(2.4px * var(--label-k, 1));}
-.plate .tracks.has-cell-focus .track.is-picked:not(.is-lit) { stroke: rgba(var(--amber-rgb), .7);}
-.plate .track-hit.is-lit, .plate .track-hit.is-picked { stroke: transparent;}
-.plate .track-label {
-  fill: var(--accent); font-family: var(--mono);
-  font-size: calc(10px * var(--label-k, 1));
-  pointer-events: none; opacity: .85;}
-
-.plate .axis-label {
-  fill: var(--text-3); font-family: var(--mono);
-  /* 注记按屏幕像素定大小：viewBox 是用户单位，全球视图下画布放大，
-     固定字号会被缩成 6px 的小字。--label-k = 画布宽 / 用户单位宽。
-     基数 13px：与全站「承载读数的文字 ≥ 13px」同一条下限。 */
-  font-size: calc(13px * var(--label-k, 1));}
-
-
-/* 河名注记：压在瓦片云上要有暗描边，否则冷青底色会把字吃掉 */
-.plate .river-label {
-  fill: var(--text-1);
-  font-family: var(--sans);
-  font-size: calc(13px * var(--label-k, 1));
-  letter-spacing: .12em;
-  paint-order: stroke fill;
-  stroke: rgba(6, 9, 13, .95);
-  stroke-width: calc(3.4px * var(--label-k, 1));
-  stroke-linejoin: round;
-  pointer-events: none;}
-
-
-/* 地图注记（HTML 叠加，不随地图缩放变形） */
-.plate-annot {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 7px;
-  border-radius: var(--r-sm);
-  background: rgba(6, 9, 13, .58);
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--text-2);
-  letter-spacing: .04em;
-  pointer-events: none;}
-/* 覆盖板的三块叠加注记。
-   经度标注改排在地图上沿（SVG 里画），底沿整条留给下面两块 HTML 注记，
-   两层挤在同一条边上会互相压字。 */
-.plate-annot-br {
-  display: flex; flex-direction: column; align-items: flex-end;
-  gap: 2px; text-align: right;}
-
-.plate-annot-bl { bottom: 9px; left: 11px;}
-
-/* 瓦片底图加载浮标：右上角轻提示，不占卡片高度 */
-.plate-loading {
-  position: absolute;
-  top: 8px;
-  right: 10px;
-  z-index: 3;
-  padding: 2px 8px;
-  border-radius: var(--r-sm);
-  background: rgba(6, 9, 13, .72);
-  border: 1px solid rgba(255, 255, 255, .14);
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-1);
-  letter-spacing: .03em;
-  pointer-events: none;}
-.plate-loading[hidden] { display: none;}
-
-/* 卫星影像层：逐块淡入。
-   冷缓存下 40 块瓦片要 30 秒以上，等齐了再一起亮等于黑屏半分钟；
-   逐块亮出来，用户能看着影像铺满整幅图。 */
-.plate .plate-tiles { transition: opacity .32s var(--ease-out);}
-.plate .plate-tile-img { image-rendering: auto; transition: opacity .28s linear;}
-
-/* 栅格底图就位后让粗粒度离线矢量退让，避免遮挡真实水域、地名与道路 */
-.plate.has-raster .lake { display: none;}
-.plate.is-map-raster .border,
-.plate.is-map-raster .river,
-.plate.is-map-raster .river-labels { display: none;}
-.plate.is-light-raster .graticule { stroke: rgba(15, 23, 42, .18);}
-.plate.is-light-raster .axis-label {
-  fill: #0F172A;
-  paint-order: stroke fill;
-  stroke: rgba(255, 255, 255, .85);
-  stroke-width: calc(2.4px * var(--label-k, 1));}
-.plate.is-light-raster .bbox {
-  fill: rgba(15, 23, 42, .06);
-  stroke: rgba(15, 23, 42, .78);}
-.plate.is-light-raster .bbox-handle { fill: rgba(15, 23, 42, .88);}
-
-/* 底图图层选择器：放在卡头右侧，与其它卡的工具条一套口径。
-   卡片窄到放不下时，工具条整行落到标题下面——不能去挤「底图」标签：
-   标签被挤成竖排两字（实测 1100px 视口下「底」/「图」上下叠），
-   选择器也会被压到只剩 63px，选项文字全被切掉。
-   覆盖板在右栏里只有 190–440px 宽，视图工具（框选 / 回到范围 / 显示全球）
-   再挤进来，选择器只剩 50px（实测 1100px 视口）。
-   故把底图整组与视图工具分成两组：窄栏时底图整组落到第二行，
-   选择器保住 166–174px。 */
-.plate-card .card-head { flex-wrap: wrap; row-gap: 4px;}
-
-.plate-card .card-tools { margin-left: auto; gap: 5px;}
-
-/* 底图组：标签与选择器绑在一起，窄栏换行时不被拆散 */
-.plate-base {
-  display: inline-flex; align-items: center; gap: 6px;
-  /* 允许收缩：卡片太窄时宁可选择器窄一点，也不能让它溢出卡片 */
-  min-width: 0;}
-
-.plate-base-label {
-  font-size: 13px; color: var(--text-3); letter-spacing: .05em;
-  white-space: nowrap; flex: none;}
-
-.mini-select {
-  height: 26px;
-  /* 允许收缩到内容宽度以下：工具条整行下移后若仍放不下，
-     宁可选择器窄一点，也不能让它溢出卡片。 */
-  min-width: 0;
-  max-width: 210px;
-  padding: 0 24px 0 8px;
-  background: var(--ink-800);
-  border: 1px solid var(--line-mid);
-  border-radius: var(--r-sm);
-  color: var(--text-1);
-  font-family: var(--mono);
-  font-size: 13px;
-  line-height: 1;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
-                    linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
-  background-position: calc(100% - 13px) 11px, calc(100% - 9px) 11px;
-  background-size: 4px 4px, 4px 4px;
-  background-repeat: no-repeat;}
-.mini-select:hover { border-color: var(--accent);}
-.mini-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px;}
-
-/* 覆盖板页脚：上排状态，下排归属声明，各占整行。
-   早前两者并排在一行里：归属声明被 max-width:62% 压到 257px，
-   而 Sentinel-2 署名要 346px、Esri 署名要 261px——省略号一刀砍掉，
-   瓦片服务的署名是使用条件，截断等于没挂。故改为上下两块。 */
-.plate-foot {
-  flex: none;
-  border-top: 1px solid var(--line);
-  padding: 5px 11px 6px;
-  display: flex; flex-direction: column; gap: 3px;}
-
-.plate-foot[hidden] { display: none;}
-
-.plate-status {
-  font-family: var(--mono); font-size: 13px; color: var(--text-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  flex: 0 1 auto; min-width: 0;}
-
-/* 归属声明是法律声明不是读数，字号放到 11px（与全站 13px 读数下限区分开）。
-   允许换行，不允许截断。
-   min-height 预留第二行：署名长度随图层而变（S2 一行要 346px、Esri 261px），
-   窗口一窄就折行；页脚高度跟着变，地图区就会被挤矮
-   （实测地图区高度曾在 210～241.7px 之间随窗口宽度摆动）。
-   预留第二行后页脚高度固定，地图区也跟着固定。
-   行高 1.45（多行正文别太紧——1.35 会被可读性检查判「行高过紧」），
-   2 行 = 2.9em。 */
-.plate-credit {
-  font-family: var(--sans); font-size: 11px; color: var(--text-3);
-  white-space: normal; overflow-wrap: anywhere;
-  min-height: 2.9em;
-  flex: none; text-align: left; line-height: 1.45;}
-
-.plate-status.is-warn { color: var(--amber);}
-
-.plate-custom { display: flex;}
-.plate-custom[hidden] { display: none;}
-.plate-custom .input { height: 26px; font-family: var(--mono); font-size: 12px;}
-
-/* 全球视图：比例尺挪到赤道线上。
-   等角圆柱投影的全球图底沿落在极点之外，那里的水平比例 cos→0，
-   画在底沿的条子读数没有意义（实测误差 97%）。
-   left 同时让开左沿的纬度标注带（那列最宽到 13 CSS px）。 */
-.plate-wrap.is-world .plate-annot-bl { bottom: 50%; transform: translateY(50%); left: 34px;}
-
-.plate-annot-br { bottom: 9px; right: 11px;}
-
-/* 地图窄到 320px 以下时，底部两块注记会挤到一起：
-   比例尺（左）+「中心经纬度 / 投影」（右）实测在 1100px 视口下
-   相交 3390px²——字压字，读不出来。
-   窄地图下把右块抬到比例尺那一行之上，两块各占一行，互不相撞。
-   同时收起河名注记：它们的位置由地理决定，躲不开底部的注记
-   （实测 1100px 下「布拉马普特拉河」被「93.75°E · 28.96°N」压掉一半），
-   而且 5 个 13px 地名挤在 226px 宽的图上本身就不可读——
-   窄地图只留坐标参考（经纬网 + 东西南北标注）。
-   按「地图自身宽度」判断而不是视口宽度：中列宽度对视口并非单调
-   （1240px 断点反而把中列加宽到 366px）。 */
-@container (max-width: 320px) {
-  .plate-annot-br { bottom: 38px;}
-  .plate .river-label { display: none;}
+.plate-card .card-head { flex-wrap: wrap; gap: 8px 14px; }
+.map-title { font-size: 16px; letter-spacing: 0; }
+.map-tools { flex-wrap: wrap; gap: 6px; }
+.plate-tool { width: 36px; height: 36px; border-color: var(--line-mid); }
+.plate-tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.plate-base { display: flex; align-items: center; gap: 7px; margin-left: 4px; min-width: 0; }
+.plate-base-label { font-size: 13px; white-space: nowrap; color: var(--text-2); }
+.mini-select { min-width: 0; max-width: 100%; height: 36px; padding: 0 6px; background: var(--ink-800); border: 1px solid var(--line-mid); border-radius: var(--r-md); font-size: 13px; }
+.plate-wrap { flex: none; height: clamp(300px, 49vh, 560px); }
+.plate-card { min-height: min-content; }
+.plate {
+  --map-sea: #152b37;
+  --map-land: #3c5355;
+  --map-coast: #7a9491;
+  --map-border: #9aa89a;
+  --map-river: #77a4b8;
+  --map-track: #42f2bf;
+  --map-box: #b3b1f8;
+  --map-selected: #ffd166;
+  --map-area: #edf6ff;
+  width: 100%; height: 100%; z-index: 0;
+  background: var(--map-sea);
+}
+[data-mode="light"] .plate {
+  --map-sea: #b6d6e3;
+  --map-land: #e4e6d3;
+  --map-coast: #738f88;
+  --map-border: #93947b;
+  --map-river: #548ba1;
+  --map-track: #007052;
+  --map-box: #5545a3;
+  --map-selected: #a75000;
+  --map-area: #203b59;
 }
 
-.plate-scalebar {
-  display: inline-block;
-  width: 70px;
-  height: 5px;
-  border: 1px solid rgba(255, 255, 255, .45);
-  border-top: 0;
-  background: rgba(255, 255, 255, .13);}
-
+.plate .map-observation { stroke: var(--map-track); stroke-width: 1.5; fill-opacity: 0; }
+.plate .map-polygon { fill: var(--map-track); fill-opacity: .18; }
+.plate .map-box { stroke: var(--map-box); stroke-dasharray: 4 5; }
+.plate .map-observation:hover { stroke-width: 3; }
+.plate .map-observation.is-picked { stroke: var(--map-selected); stroke-width: 2.8; }
+.plate .map-polygon.is-picked { fill: var(--map-selected); }
+.plate .map-study-area { stroke: var(--map-area); stroke-width: 1.6; stroke-dasharray: 7 4; fill: var(--map-area); fill-opacity: .06; }
+.plate .map-draw-area { stroke: var(--map-track); fill: var(--map-track); stroke-width: 2; }
+.plate-wrap.is-draw .plate { cursor: crosshair; touch-action: none; }
+.plate-wrap.is-draw .map-observation { pointer-events: none; }
+.plate .leaflet-control-zoom a, .plate .leaflet-tooltip { background: var(--ink-850); color: var(--text-1); border-color: var(--line-mid); }
+.plate .leaflet-tooltip { max-width: min(86vw, 370px); white-space: normal; overflow-wrap: anywhere; }
+.plate .leaflet-control-attribution { max-width: min(65vw, 100%); text-align: right; }
+.plate .leaflet-control-zoom a.leaflet-disabled { color: var(--text-3); }
+.plate-foot { padding: 8px 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 18px; border-top: 1px solid var(--line-mid); font-size: 12px; color: var(--text-2); }
+.map-legend, .map-status { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.map-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.map-legend i { display: inline-block; width: 15px; height: 9px; }
+.map-legend .symbol-line { height: 0; border-top: 2px solid var(--accent); }
+.map-legend .symbol-footprint { background: var(--accent-soft); border: 1px solid var(--accent); }
+.map-legend .symbol-box { border: 1px dashed #8e81db; }
+.map-legend .symbol-area { border: 1px dashed var(--text-2); }
+.map-legend .symbol-selected { height: 0; border-top: 3px solid var(--amber); }
 
 /* ─────────────────── 指标 ─────────────────── */
 
@@ -2219,11 +1889,14 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
 /* 结果表用固定布局：列宽按声明值落地，长文件名靠省略号让位，
    避免「起始时间」被挤到换行、「体积」列被推出视口。
    min-width 保证窄容器下横向滚动，而不是把列压到读不出来 */
-.results-grid { table-layout: fixed; min-width: 400px;}
+.results-grid { table-layout: fixed; min-width: 625px;}
+.results-grid td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results-grid td:first-child { text-overflow: clip; padding-inline: 7px; }
+.results-grid .col-link { width: 70px; }
 
 .results-grid .col-check { width: 32px;}
 
-.results-grid .col-rgt { width: 54px;}
+.results-grid .col-rgt { width: 60px;}
 
 .results-grid .col-seg { width: 44px;}
 
@@ -2231,7 +1904,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .8;}
 
 .results-grid .col-cycle { width: 64px;}
 
-.results-grid .col-size { width: 76px;}
+.results-grid .col-size { width: 92px;}
 
 /* 「起始时间」拆成日期 + 时刻两行。
    一行塞不下：内容 125px > 列内容宽 88px，末尾的周期号会跟时刻粘成
@@ -2708,56 +2381,20 @@ input[type="checkbox"]:indeterminate { background: var(--accent-soft); border-co
 [data-mode="light"] .results-card::after {
   background: linear-gradient(to bottom, rgba(244, 247, 250, 0), var(--ink-850));}
 
-/* 浅色模式矢量底图：保持海陆明度差与河网可读性，不抢瓦片数据层 */
-[data-mode="light"] .plate .sea { fill: #DCE8F2;}
-[data-mode="light"] .plate .land {
-  fill: #F5F7F9;
-  stroke: rgba(65, 96, 125, .28);}
-[data-mode="light"] .plate .lake {
-  fill: #C5DDF0;
-  stroke: rgba(59, 130, 182, .35);}
-[data-mode="light"] .plate .river { stroke: #3B82B6;}
-[data-mode="light"] .plate .river.is-quiet { stroke: rgba(59, 130, 182, .32);}
-[data-mode="light"] .plate .graticule { stroke: rgba(15, 23, 42, .12);}
-[data-mode="light"] .plate .border { stroke: rgba(15, 23, 42, .20);}
-[data-mode="light"] .plate .bbox {
-  fill: rgba(15, 23, 42, .05);
-  stroke: rgba(15, 23, 42, .62);}
-[data-mode="light"] .plate .bbox-handle { fill: rgba(15, 23, 42, .78);}
-[data-mode="light"] .plate .river-label { stroke: rgba(255, 255, 255, .92);}
-[data-mode="light"] .plate-annot {
-  background: rgba(255, 255, 255, .82);
-  border: 1px solid var(--line);}
-[data-mode="light"] .plate-loading {
-  background: rgba(255, 255, 255, .88);
-  border-color: var(--line-mid);
-  color: var(--text-1);}
-[data-mode="light"] .plate-scalebar {
-  border-color: rgba(15, 23, 42, .55);
-  background: rgba(15, 23, 42, .14);}
-
-
 /* ─────────────────── 响应式 ─────────────────── */
 
 @media (max-width: 1240px) {
-  .view-search { grid-template-columns: 360px minmax(0, 1fr) 190px;}
   .col-file { min-width: 240px;}
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1000px) {
   :root { --panel-w: 272px;}
   .view-search {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto;
-    grid-template-areas: "left" "center" "rail";}
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content auto clamp(320px, 46vh, 540px) auto;
+    grid-template-areas: "map" "left" "center" "rail";}
   .view-queue { grid-template-columns: 1fr;}
-  .left-col, .center-col { grid-template-rows: auto auto;}
-  /* 单栏布局里中列不许被压扁：min-height:0 会让这一行缩到 0，
-     卡片内容于是溢出到右栏那几行上面——实测页脚被右栏的相位环盖住。
-     改成 auto 后这一行保持内容高度，画布（overflow-y:auto）负责滚动。 */
-  .center-col { min-height: auto;}
-  /* 单栏布局：覆盖板整行铺开，地图区给窄档高度（桌面档是 242px） */
-  .plate-wrap { height: 152px;}
+  .left-col { grid-template-rows: auto auto;}
   .matrix-scroll { max-height: 240px;}
   .rail { flex-direction: row; flex-wrap: wrap;}
   .rail > * { flex: 1 1 200px;}
@@ -3116,6 +2753,15 @@ input[type="checkbox"]:indeterminate { background: var(--accent-soft); border-co
 .modal-actions .btn { width: 100%;}
 
 @media (max-width: 720px) {
+  .app { height: auto; min-height: 100dvh; overflow: visible; }
+  body { overflow-x: hidden; overflow-y: auto; }
+  .topbar { grid-template-columns: 1fr; gap: 5px; padding: 8px 12px; }
+  .view-tab.is-active::after { bottom: 0; }
+  .app { grid-template-rows: auto 1fr; }
+  .body, .body.no-panel { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .panel, .canvas { grid-column: 1; overflow: visible; }
+  .plate-wrap { height: 330px; }
+  .results-card .card-head, .results-card .card-tools { flex-wrap: wrap; gap: 5px; }
   .product-row { grid-template-columns: 1fr 76px;}
   .dual-actions .btn { flex-basis: 100%;}
 }

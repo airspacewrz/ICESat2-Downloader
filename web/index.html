@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>ICESat-2 Downloader · ICESat-2 数据检索与下载控制台</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/static/styles.css">
 <script>
 /* 主题与外观引导：首帧即正确色彩，不闪默认翠绿/默认深色。
@@ -334,7 +335,49 @@
       <!-- ── 视图：检索 ── -->
       <section class="view view-search" data-view="search">
 
-        <!-- 左列：覆盖矩阵（导航主干）+ 命中统计 -->
+        <figure class="panel-card plate-card" id="plateCard">
+          <figcaption class="card-head">
+            <span class="card-title map-title"><svg class="ico"><use href="#i-globe"/></svg>观测覆盖地图</span>
+            <div class="card-tools map-tools">
+              <button class="icon-btn plate-tool" id="plateDraw" type="button" title="框选研究区" aria-label="框选研究区" aria-pressed="false">
+                <svg class="ico"><use href="#i-target"/></svg>
+              </button>
+              <button class="icon-btn plate-tool" id="plateFit" type="button" title="定位研究区" aria-label="定位研究区">
+                <svg class="ico"><use href="#i-fit"/></svg>
+              </button>
+              <button class="icon-btn plate-tool" id="plateWorld" type="button" title="查看全球" aria-label="查看全球">
+                <svg class="ico"><use href="#i-globe"/></svg>
+              </button>
+              <label class="plate-base" for="plateBaseSelect">
+                <span class="plate-base-label">底图</span>
+                <select class="mini-select" id="plateBaseSelect">
+                  <option value="vector">Natural Earth 离线</option>
+                  <option value="esri">Esri 卫星影像</option>
+                  <option value="osm">OpenStreetMap 路网</option>
+                  <option value="nasa-bluemarble">NASA Blue Marble 地形</option>
+                  <option value="none">仅显示数据</option>
+                </select>
+              </label>
+            </div>
+          </figcaption>
+          <div class="plate-wrap" id="plateWrap">
+            <div class="plate" id="plate" aria-label="ICESat-2 观测覆盖地图"></div>
+          </div>
+          <div class="plate-foot">
+            <div class="map-legend" aria-label="覆盖图例">
+              <span><i class="symbol-line"></i>CMR 轨迹线</span>
+              <span><i class="symbol-footprint"></i>CMR 覆盖足迹</span>
+              <span><i class="symbol-box"></i>外接框</span>
+              <span><i class="symbol-area"></i>研究区</span>
+              <span><i class="symbol-selected"></i>已勾选</span>
+            </div>
+            <div class="map-status">
+              <span id="plateMeta" role="status">尚未检索</span>
+              <span class="mono" id="plateCenter"></span>
+            </div>
+          </div>
+        </figure>
+
         <div class="left-col">
 
         <!-- 覆盖矩阵：这一屏的导航主干，放在左上第一眼 -->
@@ -442,14 +485,14 @@
             <span id="harmonyHintText"></span>
           </div>
           <!-- 双下载通道：产品 supports_harmony_subset = true 时并排出现 -->
-          <div class="dual-actions" id="dualActions" hidden>
+           <div class="dual-actions" id="dualActions" hidden>
             <button class="btn btn-sm" id="directDownload" type="button" disabled>
               <svg class="ico"><use href="#i-download"/></svg><span>直连整文件下载</span>
             </button>
             <button class="btn btn-primary btn-sm" id="harmonyOrder" type="button">
-              <svg class="ico"><use href="#i-layer"/></svg><span>Harmony 云端裁剪下单</span>
+               <svg class="ico"><use href="#i-layer"/></svg><span>NASA Harmony 裁剪</span>
             </button>
-            <p class="dual-note" id="dualNote">裁剪范围：本次检索的研究区和日期；勾选文件后仅裁剪所选文件。</p>
+             <p class="dual-note" id="dualNote"></p>
           </div>
           <!-- 筛选条：矩阵格筛选生效时出现。
                说清「现在看的是子集」（几条 / 共几条），并给一个看得见的出口——
@@ -469,7 +512,7 @@
                   <th class="col-time sortable" data-sort="start"><button type="button">起始时间</button></th>
                   <th class="col-cycle sortable" data-sort="cycle"><button type="button">周期</button></th>
                   <th class="col-size sortable" data-sort="size_mb"><button type="button">体积</button></th>
-                  <th>直链</th>
+                   <th class="col-link">直链</th>
                 </tr>
               </thead>
               <tbody id="resultsBody"></tbody>
@@ -484,91 +527,6 @@
             </div>
           </div>
         </section>
-
-        <!-- 轨道覆盖板：空间上下文，压在底部当参照带 -->
-        <figure class="panel-card plate-card" id="plateCard">
-          <figcaption class="card-head">
-            <span class="card-title"><svg class="ico"><use href="#i-globe"/></svg>RGT 地面轨迹</span>
-            <span class="card-tools">
-              <!-- 覆盖板交互：框选范围 / 回到范围 / 显示全球。
-                   三件事都是「看哪儿」的操作，不该混在查询条件里。 -->
-              <button class="icon-btn plate-tool" id="plateDraw" type="button"
-                      title="框选范围：在图上拖出一个矩形，它会成为新的空间范围"
-                      aria-label="框选范围" aria-pressed="false">
-                <svg class="ico"><use href="#i-target"/></svg>
-              </button>
-              <button class="icon-btn plate-tool" id="plateFit" type="button"
-                      title="回到当前空间范围" aria-label="回到当前空间范围">
-                <svg class="ico"><use href="#i-fit"/></svg>
-              </button>
-              <button class="icon-btn plate-tool" id="plateWorld" type="button"
-                      title="显示全球" aria-label="显示全球">
-                <svg class="ico"><use href="#i-globe"/></svg>
-              </button>
-            </span>
-            <!-- 底图选择器**自成一组**，不与视图工具挤在同一行：
-                 覆盖板在右栏里只有 190–440px 宽，四组控件一行塞不下，
-                 挤在一起时选择器被压到 50px（实测 1100px 视口），选项文字全被切掉。 -->
-            <span class="plate-base">
-              <label class="plate-base-label" for="plateBaseSelect">底图</label>
-              <select class="mini-select" id="plateBaseSelect" aria-label="覆盖板底图图层">
-                <optgroup label="离线内置">
-                  <option value="vector">离线矢量</option>
-                </optgroup>
-                <optgroup label="开源地图与 NASA 影像">
-                  <option value="osm">OpenStreetMap 标准图</option>
-                  <option value="osm-de">OpenStreetMap 国际清晰图</option>
-                  <option value="osm-hot">OSM 人道主义地图</option>
-                  <option value="cyclosm">CyclOSM 地形等高线</option>
-                  <option value="nasa-bluemarble">NASA Blue Marble 地形海深</option>
-                  <option value="nasa-viirs">NASA VIIRS 真彩色影像</option>
-                </optgroup>
-                <optgroup label="公开卫星与专题底图">
-                  <option value="esri">Esri 卫星影像</option>
-                  <option value="esri-topo">Esri 世界地形图</option>
-                  <option value="esri-shaded">Esri 地形晕渲图</option>
-                  <option value="esri-phys">Esri 自然地理底图</option>
-                  <option value="esri-ocean">Esri 海洋与海底地形</option>
-                  <option value="esri-natgeo">National Geographic 地图</option>
-                  <option value="esri-dark">Esri 深色灰底图</option>
-                  <option value="esri-light">Esri 浅色灰底图</option>
-                </optgroup>
-                <optgroup label="自定义">
-                  <option value="custom">自定义 XYZ 瓦片…</option>
-                </optgroup>
-              </select>
-            </span>
-          </figcaption>
-          <div class="plate-wrap" id="plateWrap">
-            <svg class="plate" id="plate" viewBox="0 0 800 200" preserveAspectRatio="xMidYMid meet"></svg>
-            <!-- 经度标注排在地图上沿，底沿整条留给比例尺与投影注记：
-                 两层都挤在底沿时会互相压字（实测纵向重叠 4.2px）。 -->
-            <div class="plate-annot plate-annot-bl">
-              <i class="plate-scalebar" id="plateScaleBar"></i>
-              <span id="plateScaleText">—</span>
-            </div>
-            <div class="plate-annot plate-annot-br">
-              <span id="plateCenter">—</span>
-              <span id="plateProj">—</span>
-            </div>
-            <div class="plate-loading" id="plateLoading" hidden></div>
-            <div class="plate-empty" id="plateEmpty">
-              <svg class="ico ico-xl"><use href="#i-target"/></svg>
-              <p>先选数据集与空间范围<br>再执行检索</p>
-            </div>
-          </div>
-          <!-- 页脚：上排状态（命中数 / 瓦片加载情况），下排归属声明。
-               两样东西各占整行：并排放不下时署名会被省略号砍掉，
-               而瓦片服务的署名声明是使用条件——截断等于没挂。 -->
-          <div class="plate-foot" hidden>
-            <span class="plate-status" id="plateMeta">在覆盖板上拖动可调整空间范围</span>
-            <span class="plate-credit" id="plateCredit" data-legal="1">Natural Earth 10m/50m · 离线内置</span>
-            <div class="plate-custom" id="plateCustomRow" hidden>
-              <input class="input" id="plateCustomUrl" type="text" spellcheck="false"
-                     placeholder="XYZ 瓦片模板，支持 {z} {x} {y} {-y} {s} 占位" aria-label="自定义 XYZ 瓦片模板">
-            </div>
-          </div>
-        </figure>
 
         </div>
 
@@ -765,6 +723,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/map.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

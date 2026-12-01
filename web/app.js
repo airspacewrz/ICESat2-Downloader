@@ -9,7 +9,7 @@ const coords = ["bboxW", "bboxS", "bboxE", "bboxN"];
 const selected = new Set();
 let groups = {}, regions = [], category = "", result, filter = {}, visibleLimit = 600;
 let sortKey = "", sortDirection = 1;
-let queue = [], orders = [], pendingOrder, land = [], extent = [-180, -90, 180, 90];
+let queue = [], orders = [], pendingOrder;
 let otaStatus, refreshTimer;
 const queueSelected = new Set();
 
@@ -73,6 +73,11 @@ function chooseProduct() {
   const start = new Date(byId("endDate").value);
   start.setUTCDate(start.getUTCDate() - 30);
   byId("startDate").value = new Date(Math.max(+new Date(item.time_start?.slice(0, 10) || 0), +start)).toISOString().slice(0, 10);
+  for (const id of ["startDate", "endDate"]) syncDateLabel(byId(id));
+}
+
+function syncDateLabel(input) {
+  input.nextElementSibling.textContent = input.value;
 }
 
 function fillProducts(preferred) {
@@ -143,9 +148,12 @@ async function runSearch() {
   text("qBbox", request.bbox.length ? request.bbox.join(" / ") : "全球");
   text("qTime", result.query.start + " 至 " + result.query.end);
   text("hitsMeta", result.scope_note);
-  text("mHitsFoot", result.total_matched + " 个文件");
-  text("mVolumeFoot", volume(result.total_size_mb));
-  text("mCyclesFoot", result.cycles.length + " 个周期");
+  byId("mHits").querySelector("[data-value]").textContent = result.total_matched;
+  byId("mVolume").querySelector("[data-value]").textContent = volume(result.total_size_mb);
+  byId("mCycles").querySelector("[data-value]").textContent = result.cycles.length || "—";
+  text("mHitsFoot", "已载入 " + result.granules.length + " 个预览");
+  text("mVolumeFoot", "CMR 目录估计");
+  text("mCyclesFoot", result.cycles.length ? "含命中的 91 天周期" : "无沿轨周期记录");
   show("hitsCard", true);
   show("dualActions", result.supports_harmony);
   show("queueSelected", !result.supports_harmony);
@@ -170,9 +178,13 @@ function renderMatrix() {
   const head = byId("matrixHead"), body = byId("matrixBody");
   show("matrixEmpty", false);
   head.closest("table").hidden = false;
-  byId("matrixAx").colSpan = Math.max(1, along ? result.axis_cycles.length : 1);
+  const corner = byId("matrixAx").previousElementSibling;
+  corner.textContent = along ? "RGT" : "区域 / 时间";
+  corner.rowSpan = along && result.axis_cycles.length ? 2 : 1;
+  byId("matrixAx").hidden = corner.rowSpan === 1;
+  byId("matrixAx").colSpan = Math.max(1, result.axis_cycles.length);
   text("matrixAx", along ? "91 天周期" : "分片");
-  head.replaceChildren(element("th", along ? "RGT" : "区域 / 时间"));
+  head.replaceChildren();
   body.replaceChildren();
   if (!along) {
     const tiles = new Map();
@@ -191,24 +203,27 @@ function renderMatrix() {
     text("matrixFilled", tiles.size);
     text("matrixMeta", "预览分片");
   } else {
-    const matrixButton = (label, next) => {
+    const matrixButton = (label, next, className) => {
       const node = button(label, () => setFilter(next));
-      node.setAttribute("aria-pressed", String(JSON.stringify(filter) === JSON.stringify(next)));
+      const active = JSON.stringify(filter) === JSON.stringify(next);
+      node.className = className;
+      node.classList.toggle("is-active", active);
+      node.setAttribute("aria-pressed", String(active));
       return node;
     };
     for (const cycle of result.axis_cycles) {
       const cell = element("th");
-      cell.append(matrixButton(cycleLabel(cycle), {cycle}));
+      cell.append(matrixButton(cycleLabel(cycle), {cycle}, "matrix-axis-btn matrix-col-btn"));
       head.append(cell);
     }
     for (const rgt of result.axis_rgts) {
       const row = element("tr"), label = element("th");
-      label.append(matrixButton(rgt, {rgt}));
+      label.append(matrixButton(rgt, {rgt}, "matrix-axis-btn matrix-row-btn"));
       row.append(label);
       for (const cycle of result.axis_cycles) {
         const cell = element("td");
         const count = result.matrix[rgt]?.[cycle];
-        if (count) cell.append(matrixButton(count, {rgt, cycle}));
+        if (count) cell.append(matrixButton(count, {rgt, cycle}, "cell has-data"));
         row.append(cell);
       }
       body.append(row);
@@ -267,6 +282,10 @@ function renderResults() {
   byId("checkAll").checked = selectable.length > 0 && selectable.every(item => selected.has(item.granule_ur));
   const hasDirect = result?.granules.some(item => item.url && selected.has(item.granule_ur));
   byId("directDownload").disabled = byId("queueSelected").disabled = !hasDirect;
+  byId("harmonyOrder").disabled = !result?.total_matched;
+  text("dualNote", "NASA Harmony 按本次检索的空间范围与日期在云端裁剪，结果返回后下载。" +
+    (selected.size ? `仅提交已勾选的 ${selected.size} 个文件（含其他筛选视图的勾选）。`
+      : "未勾选文件时，按当前检索和轨道筛选下单，可能超出已加载的预览。"));
   byId("resultsBody").replaceChildren(...items.slice(0, visibleLimit).map(item => {
     const row = element("tr"), check = element("td");
     const input = element("input");
@@ -276,9 +295,14 @@ function renderResults() {
     input.setAttribute("aria-label", "选择 " + item.title);
     input.onchange = () => toggle(item);
     check.append(input);
-    row.append(check, ...[item.title, item.rgt || "—", item.segment || item.grid_region || "—",
-      formatDate(item.start), cycleLabel(item.cycle), volume(item.size_mb),
-      item.url ? "HTTPS" : "无直链"].map(value => element("td", value)));
+    const filename = element("td", item.title, "mono");
+    filename.title = item.title;
+    row.append(check, filename, element("td", item.rgt || "—", "mono"),
+      element("td", item.segment || item.grid_region || "—", "mono"),
+      element("td", formatDate(item.start), "col-time mono"),
+      element("td", cycleLabel(item.cycle), "col-cycle mono"),
+      element("td", volume(item.size_mb), "col-size mono"),
+      element("td", item.url ? "HTTPS" : "无直链"));
     return row;
   }));
 }
@@ -319,6 +343,7 @@ async function placeOrder(payload) {
 }
 
 function switchView(view) {
+  byId("appBody").classList.toggle("no-panel", view !== "search");
   for (const node of all("section.view")) node.hidden = node.dataset.view !== view;
   for (const node of all(".view-tab")) {
     node.classList.toggle("is-active", node.dataset.view === view);
@@ -397,104 +422,6 @@ function svg(tag, attributes) {
   const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
   return el;
-}
-
-function fitMap() {
-  const boxes = (result?.granules || []).map(item => item.bbox).filter(box => box.length === 4);
-  const bounds = bbox().length ? bbox() : boxes.length ? [
-    Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])),
-    Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))
-  ] : [-180, -90, 180, 90];
-  const [w, s, e, n] = bounds;
-  const dx = Math.max(0.25, (e - w) * .15), dy = Math.max(0.25, (n - s) * .15);
-  extent = e > w ? [Math.max(-180, w - dx), Math.max(-90, s - dy), Math.min(180, e + dx), Math.min(90, n + dy)]
-    : [-180, -90, 180, 90];
-  renderMap();
-}
-
-function renderMap() {
-  const root = byId("plate"), [w, s, e, n] = extent;
-  const project = ([x, y]) => [(x - w) / (e - w) * 800, (n - y) / (n - s) * 200];
-  const points = values => values.map(project).map(pt => pt.join(",")).join(" ");
-  root.replaceChildren();
-  if (byId("plateBaseSelect").value !== "none") {
-    const path = land.map(ring => "M" + points(ring).replaceAll(" ", " L") + "Z").join("");
-    if (path) root.append(svg("path", {d: path, fill: "var(--line, #334452)", "fill-opacity": ".65", "pointer-events": "none"}));
-  }
-  const area = bbox();
-  if (area.length && area[0] < area[2]) {
-    const [x, y] = project([area[0], area[3]]);
-    const [x2, y2] = project([area[2], area[1]]);
-    root.append(svg("rect", {x, y, width: x2 - x, height: y2 - y, fill: "transparent", stroke: "var(--accent)", "stroke-dasharray": "5 3", "pointer-events": "none"}));
-  }
-  for (const item of filtered().slice(0, 600)) {
-    const color = selected.has(item.granule_ur) ? "#F0A93B" : "#34D399";
-    const box = item.bbox;
-    const fallback = box.length === 4 ? [[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]]] : [];
-    for (const line of item.geometry?.length ? item.geometry : fallback) {
-      const shape = svg("polyline", {points: points(line), fill: "none", stroke: color, "stroke-width": 1.4});
-      shape.style.cursor = item.url ? "pointer" : "default";
-      shape.append(svg("title", {}));
-      shape.firstChild.textContent = item.title;
-      shape.onclick = () => { if (byId("plateDraw").getAttribute("aria-pressed") !== "true") toggle(item); };
-      root.append(shape);
-    }
-  }
-  show("plateEmpty", false);
-  text("plateCenter", ((w + e) / 2).toFixed(2) + "°, " + ((s + n) / 2).toFixed(2) + "°");
-  text("plateProj", "等距经纬");
-  text("plateMeta", "框选工具可设定检索范围 · 覆盖图最多绘制 600 条");
-}
-
-function wireMap() {
-  const root = byId("plate");
-  let start, box;
-  const point = event => {
-    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(root.getScreenCTM().inverse());
-    return [Math.max(0, Math.min(800, p.x)), Math.max(0, Math.min(200, p.y))];
-  };
-  on("plateDraw", "click", () => {
-    const control = byId("plateDraw");
-    control.setAttribute("aria-pressed", String(control.getAttribute("aria-pressed") !== "true"));
-  });
-  on("plateFit", "click", fitMap);
-  on("plateWorld", "click", () => { extent = [-180, -90, 180, 90]; renderMap(); });
-  root.onpointerdown = event => {
-    if (byId("plateDraw").getAttribute("aria-pressed") !== "true") return;
-    start = point(event);
-    root.setPointerCapture(event.pointerId);
-    box = svg("rect", {fill: "#34D39933", stroke: "#34D399"});
-    root.append(box);
-  };
-  root.onpointermove = event => {
-    if (!start) return;
-    const [x, y] = point(event);
-    for (const [key, value] of Object.entries({x: Math.min(x, start[0]), y: Math.min(y, start[1]),
-      width: Math.abs(x - start[0]), height: Math.abs(y - start[1])})) box.setAttribute(key, value);
-  };
-  root.onpointerup = event => {
-    if (!start) return;
-    const [x, y] = point(event), [w, s, e, n] = extent;
-    const [sx, sy] = start;
-    start = null;
-    box.remove();
-    if (Math.abs(sx - x) < 3 || Math.abs(sy - y) < 3) return;
-    const lon = px => Number((w + px / 800 * (e - w)).toFixed(4));
-    const lat = py => Number((n - py / 200 * (n - s)).toFixed(4));
-    byId("regionSelect").value = "";
-    byId("regionDelete").disabled = true;
-    setBBox([lon(Math.min(sx, x)), lat(Math.max(sy, y)), lon(Math.max(sx, x)), lat(Math.min(sy, y))]);
-    renderMap();
-  };
-  root.onpointercancel = () => { start = null; box?.remove(); };
-  const base = byId("plateBaseSelect");
-  base.replaceChildren(new Option("Natural Earth 离线底图", "vector"), new Option("仅显示数据", "none"));
-  base.onchange = renderMap;
-  fetch("/static/geo/basemap.json").then(response => response.json()).then(data => {
-    land = data.land.features.flatMap(feature => feature.geometry.type === "Polygon"
-      ? feature.geometry.coordinates : feature.geometry.coordinates.flat());
-    renderMap();
-  }).catch(() => renderMap());
 }
 
 function authState(data) {
@@ -619,6 +546,7 @@ function wireControls() {
   on("loadMoreResults", "click", () => { visibleLimit += 600; renderResults(); });
   on("errorBannerClose", "click", () => show("errorBanner", false));
   on("collectionSelect", "change", chooseProduct);
+  for (const id of ["startDate", "endDate"]) on(id, "input", event => syncDateLabel(event.target));
   on("catalogSearch", "input", renderCatalog);
   on("harmonyOnly", "change", renderCatalog);
   on("goSearch", "click", () => switchView("search"));

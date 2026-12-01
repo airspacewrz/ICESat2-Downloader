@@ -53,6 +53,61 @@ def step(name: str, fn) -> bool:
     return ok
 
 
+def map_touch_case(browser, base):
+    for width in (1600, 430):
+        page = browser.new_page(viewport={"width": width, "height": 1000}, has_touch=True)
+        page.on("pageerror", lambda exc: PAGE_ERRORS.append(str(exc)))
+        try:
+            page.goto(base + "/", wait_until="domcontentloaded")
+            page.locator("#plateWorld").click()
+            plate = page.locator("#plate")
+            plate.scroll_into_view_if_needed()
+            rect = plate.bounding_box()
+            x, y = round(rect["x"] + rect["width"] / 2), round(rect["y"] + rect["height"] / 2)
+            cdp = page.context.new_cdp_session(page)
+
+            def touch(kind, *points):
+                cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [
+                    {"x": x + dx, "y": y + dy, "id": index}
+                    for index, (dx, dy) in enumerate(points)
+                ]})
+
+            before = page.evaluate("[coverageMap.getCenter(), coverageMap.getZoom()]")
+            touch("touchStart", (-55, 0), (55, 0))
+            touch("touchMove", (-20, 25), (90, 25))
+            touch("touchEnd")
+            page.wait_for_function("""([center]) => {
+                const now = coverageMap.getCenter();
+                return center.lng - now.lng > 1 && now.lat - center.lat > 1;
+            }""", arg=before)
+            # Previously the center moved during the gesture, then snapped back after release.
+            page.wait_for_timeout(700)
+            after = page.evaluate("[coverageMap.getCenter(), coverageMap.getZoom()]")
+            require(before[0]["lng"] - after[0]["lng"] > 1 and after[0]["lat"] - before[0]["lat"] > 1,
+                    f"{width}px 双指平移松手后回弹")
+            require(after[1] == before[1], f"{width}px 双指平移改变了缩放等级")
+
+            touch("touchStart", (-40, 0), (40, 0))
+            touch("touchMove", (-85, 0), (85, 0))
+            touch("touchEnd")
+            page.wait_for_function("z => coverageMap.getZoom() > z + 0.5", arg=after[1])
+
+            page.locator("#plateDraw").click()
+            plate.scroll_into_view_if_needed()
+            rect = plate.bounding_box()
+            x, y = round(rect["x"] + rect["width"] / 2), round(rect["y"] + rect["height"] / 2)
+            touch("touchStart", (-25, -25))
+            touch("touchMove", (25, 25))
+            touch("touchEnd")
+            require(page.locator("#plateDraw").get_attribute("aria-pressed") == "false",
+                    f"{width}px 触屏框选未完成")
+            require(page.evaluate("validMapBBox(bbox()) && !isWorldBBox(bbox())"),
+                    f"{width}px 触屏框选未生成研究区")
+        finally:
+            page.close()
+    return "宽屏和窄屏的双指平移、捏合缩放和触屏框选均通过"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8741")
@@ -525,26 +580,27 @@ def main() -> int:
             return f"中心={text}"
 
         step("覆盖板：显示全球", plate_world_case)
+        step("覆盖板：触屏地图手势", lambda: map_touch_case(browser, base))
 
         def plate_base_case():
             options = page.locator("#plateBaseSelect option").all_inner_texts()
             page.select_option("#plateBaseSelect", value="none")
-            page.wait_for_timeout(400)
-            only_data = page.locator("#plate path").count()
+            canvas = page.locator("#plate .leaflet-offlineBase-pane canvas")
+            require(canvas.count() == 0, "仅显示数据时仍有底图")
             page.select_option("#plateBaseSelect", value="vector")
-            page.wait_for_timeout(400)
-            with_land = page.locator("#plate path").count()
-            return f"底图选项={options} · 仅数据 {only_data} 条路径 / 矢量 {with_land} 条路径"
+            canvas.wait_for(state="visible")
+            return f"底图选项={options} · Natural Earth 离线图层可见"
 
         step("覆盖板：底图切换", plate_base_case)
 
         def plate_trace_case():
             prepare_query("ATL03")
-            lines = page.locator("#plate polyline")
-            require(lines.count() > 0, "覆盖板上没有轨迹线")
-            lines.first.click(force=True)
-            page.wait_for_timeout(500)
-            return f"轨迹线={lines.count()} 条 · {page.locator('#resultsMeta').inner_text()}"
+            shapes = page.locator("#plate .map-observation:not([d='M0 0'])")
+            require(shapes.count() > 0, "地图上没有观测覆盖")
+            shapes.first.dispatch_event("click")
+            require(page.locator("#plate .map-observation.is-picked").count() > 0, "点选后未高亮")
+            require(page.locator("#resultsBody input:checked").count() > 0, "文件列表未同步勾选")
+            return f"可见覆盖={shapes.count()} · {page.locator('#resultsMeta').inner_text()}"
 
         step("覆盖板：轨迹点选（点线即勾选）", plate_trace_case)
 
